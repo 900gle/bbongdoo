@@ -1,27 +1,32 @@
+# Elasticsearch 9.5.0 3노드 클러스터 + Kibana (로컬 개발용)
+
+# 세 노드가 공통으로 쓰는 설정 (YAML 앵커, 아래에서 <<: *es-common 으로 재사용)
 x-es-common: &es-common
   image: docker.elastic.co/elasticsearch/elasticsearch:9.5.0
   ulimits:
-    memlock:
+    memlock:          # 메모리 스왑 방지를 위한 memlock 제한 해제
       soft: -1
       hard: -1
   restart: unless-stopped
 
 services:
+  # 노드 1: 호스트(9200)로 노출되는 진입점
   es01:
     <<: *es-common
     container_name: es01
     environment:
-      - cluster.name=es-cluster
+      - cluster.name=es-cluster                           # 세 노드가 같은 이름이어야 한 클러스터로 묶임
       - node.name=es01
-      - discovery.seed_hosts=es02,es03
-      - cluster.initial_master_nodes=es01,es02,es03
-      - xpack.security.enabled=false
-      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+      - discovery.seed_hosts=es02,es03                    # 다른 노드를 찾을 주소
+      - cluster.initial_master_nodes=es01,es02,es03       # 최초 부트스트랩 시 마스터 후보 (세 노드 동일)
+      - xpack.security.enabled=false                      # 로컬 개발 전용: 로그인/HTTPS 비활성화
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g                        # JVM 힙 1GB (최소=최대로 고정)
     ports:
-      - "9200:9200"
+      - "9200:9200"                                       # REST API
     volumes:
-      - esdata01:/usr/share/elasticsearch/data
+      - esdata01:/usr/share/elasticsearch/data            # 데이터 영속화
 
+  # 노드 2: 도커 내부 네트워크로만 통신 (포트 미노출)
   es02:
     <<: *es-common
     container_name: es02
@@ -35,6 +40,7 @@ services:
     volumes:
       - esdata02:/usr/share/elasticsearch/data
 
+  # 노드 3: 도커 내부 네트워크로만 통신 (포트 미노출)
   es03:
     <<: *es-common
     container_name: es03
@@ -48,19 +54,22 @@ services:
     volumes:
       - esdata03:/usr/share/elasticsearch/data
 
+  # Kibana: Elasticsearch와 버전이 반드시 같아야 함
   kibana:
     image: docker.elastic.co/kibana/kibana:9.5.0
     container_name: kibana
     environment:
+      # 한 노드가 죽어도 다른 노드로 연결되도록 세 노드 모두 지정
       - ELASTICSEARCH_HOSTS=["http://es01:9200","http://es02:9200","http://es03:9200"]
     ports:
-      - "5601:5601"
-    depends_on:
+      - "5601:5601"                                       # http://localhost:5601
+    depends_on:                                           # 기동 순서만 보장 (준비 완료까지 기다리진 않음)
       - es01
       - es02
       - es03
     restart: unless-stopped
 
+# 노드별 데이터 볼륨 (docker compose down -v 시 삭제됨)
 volumes:
   esdata01:
   esdata02:
